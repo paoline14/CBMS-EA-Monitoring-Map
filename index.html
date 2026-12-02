@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CBMS EA Monitoring Map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&display=swap">
+<style>
+  :root {
+    --ink: #1d2733;
+    --muted: #5d6b7a;
+    --line: #d6dce4;
+    --panel: #ffffff;
+    --accent: #1f6fd0;
+    --heading: "Montserrat", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: #e9edf1;
+  }
+  #map { position: absolute; inset: 0; background: #e9edf1; }
+
+  /* ---------- side panel ---------- */
+  #panel {
+    position: absolute; z-index: 1000; top: 10px; left: 10px;
+    width: 264px; max-height: calc(100% - 20px); overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 1px 6px rgba(20, 30, 45, .18);
+  }
+  #panel header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 12px; border-bottom: 1px solid var(--line);
+  }
+  #panel h1 { margin: 0; font: 700 14px/1.2 var(--heading); flex: 1; }
+  #panel .sub { color: var(--muted); font-size: 11.5px; margin-top: 2px; font-family: system-ui, sans-serif; font-weight: 400; }
+  .icon-btn {
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    width: 28px; height: 28px; border-radius: 6px; cursor: pointer; font-size: 14px; line-height: 1;
+  }
+  .icon-btn:hover { background: #f1f4f8; }
+  #panel.collapsed .body { display: none; }
+  #panel .body { padding: 10px 12px 12px; display: grid; gap: 12px; }
+
+  .chips { display: grid; gap: 4px; }
+  .chip {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+    background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  }
+  .chip .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .chip .name { flex: 1; }
+  .chip .n { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .chip[aria-pressed="false"] { opacity: .5; }
+  .chip[aria-pressed="false"] .sw { background: #fff !important; box-shadow: inset 0 0 0 2px var(--c); }
+
+  label.field { display: grid; gap: 4px; font-weight: 600; font-size: 12px; }
+  select, input[type="search"] {
+    font: inherit; font-weight: 400; color: var(--ink);
+    padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; width: 100%; box-sizing: border-box;
+  }
+  .summary { color: var(--muted); font-size: 12px; min-height: 16px; }
+
+  #results { display: grid; gap: 2px; margin-top: 4px; }
+  #results button {
+    text-align: left; border: 0; background: transparent; padding: 5px 6px; border-radius: 5px;
+    font: inherit; color: var(--ink); cursor: pointer;
+  }
+  #results button:hover { background: #eef3fa; }
+  #results .none { color: var(--muted); padding: 4px 6px; }
+
+  details.coverage { font-size: 12px; color: var(--muted); }
+  details.coverage summary { cursor: pointer; }
+  details.coverage ul { margin: 6px 0 0; padding-left: 16px; max-height: 120px; overflow-y: auto; }
+
+  button.link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- banners ---------- */
+  #banner {
+    position: absolute; z-index: 1100; left: 50%; top: 10px; transform: translateX(-50%);
+    max-width: min(520px, calc(100% - 300px)); display: none;
+    background: #fff4f2; color: #7a1f17; border: 1px solid #f0b8b1; border-radius: 8px;
+    padding: 8px 12px; box-shadow: 0 1px 6px rgba(20, 30, 45, .18);
+  }
+  #loading {
+    position: absolute; z-index: 1050; inset: 0; display: grid; place-items: center;
+    background: rgba(233, 237, 241, .85); font: 600 14px var(--heading); color: var(--ink);
+  }
+
+  /* ---------- map bits ---------- */
+  .muni-label {
+    background: transparent; border: 0; box-shadow: none; padding: 0;
+    font: 700 11px/1 var(--heading); color: #0f2a4a;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+  }
+  .muni-label::before { display: none; }
+  .muni-label .ml { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; }
+  .leaflet-bgy-pane canvas, .leaflet-muni-pane canvas { pointer-events: none; }
+  .leaflet-popup-content { margin: 12px 14px; min-width: 230px; }
+  .pop-title { font: 700 14px/1.25 var(--heading); margin: 0 18px 6px 0; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; color: #fff; font-weight: 600; font-size: 12px; }
+  .pop dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 8px 0 0; }
+  .pop dt { color: var(--muted); }
+  .pop dd { margin: 0; overflow-wrap: anywhere; }
+  .pop .rem { grid-column: 1 / -1; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+
+  [hidden] { display: none !important; }
+  input[type="text"], input[type="password"] {
+    font: inherit; font-weight: 400; color: var(--ink);
+    padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; width: 100%; box-sizing: border-box;
+  }
+  #assignBox { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 8px; }
+  #assignBody { display: grid; gap: 8px; }
+  .btn { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
+  .btn:hover:not(:disabled) { background: #f1f4f8; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: #195cae; }
+  .btn[aria-pressed="true"] { background: #fff4d6; border-color: #e0a800; }
+  .btn-row { display: flex; gap: 6px; }
+  .btn-row .btn { flex: 1; }
+
+  @media (max-width: 640px) {
+    #panel { width: calc(100% - 20px); }
+    #banner { max-width: calc(100% - 20px); top: auto; bottom: 28px; }
+  }
+</style>
+</head>
+<body>
+<div id="map" role="application" aria-label="CBMS enumeration area status map"></div>
+
+<aside id="panel" aria-label="Map filters">
+  <header>
+    <div style="flex:1">
+      <h1>EA status map</h1>
+      <div class="sub" id="updated">Waiting for data…</div>
+    </div>
+    <button class="icon-btn" id="refresh" title="Refresh data" aria-label="Refresh data">&#8635;</button>
+    <button class="icon-btn" id="collapse" title="Hide or show filters" aria-label="Hide or show filters" aria-expanded="true">&#9662;</button>
+  </header>
+  <div class="body">
+    <div class="chips" id="chips" role="group" aria-label="Show statuses"></div>
+    <div class="summary">Darker shade = supervisor and enumerator already assigned.</div>
+
+    <div>
+      <label class="field">Municipality
+        <select id="muni"><option value="">All municipalities</option></select>
+      </label>
+      <div class="summary" id="muniSummary"></div>
+    </div>
+
+    <div>
+      <label class="field">Find an EA
+        <input type="search" id="search" placeholder="Barangay, EA code or EA ID" autocomplete="off">
+      </label>
+      <div id="results" aria-live="polite"></div>
+    </div>
+
+    <details class="coverage" id="coverage" hidden>
+      <summary id="coverageSummary"></summary>
+      <ul id="coverageList"></ul>
+    </details>
+
+    <section id="assignBox" hidden aria-label="Assign workload">
+      <button class="btn" id="assignToggle" aria-pressed="false">Start assigning workload</button>
+      <div id="assignBody" hidden>
+        <div class="summary" id="selCount">No EAs selected. Click EAs on the map.</div>
+        <label class="field">Add a whole barangay
+          <select id="bgy"><option value="">Choose a municipality first</option></select>
+        </label>
+        <div class="btn-row">
+          <button class="btn" id="bgyAdd" disabled>Add barangay</button>
+          <button class="btn" id="selClear">Clear selection</button>
+        </div>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="reassign"> Allow reassigning (darker EAs)</label>
+        <label class="field">Supervisor <select id="sup"></select></label>
+        <input type="text" id="supNew" placeholder="New supervisor name" hidden>
+        <label class="field">Enumerator <select id="enu"></select></label>
+        <input type="text" id="enuNew" placeholder="New enumerator name" hidden>
+        <label class="field">Your name <input type="text" id="by" autocomplete="name"></label>
+        <label class="field">Passcode <input type="password" id="pass" autocomplete="off"></label>
+        <button class="btn primary" id="assignGo" disabled>Assign to selected EAs</button>
+        <div class="summary" id="assignMsg" role="status" aria-live="polite"></div>
+      </div>
+    </section>
+  </div>
+</aside>
+
+<div id="banner" role="alert"></div>
+<div id="loading">Loading map…</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+   * SETTINGS
+   * ========================================================= */
+
+  // Web app URL from Apps Script: Deploy > Manage deployments > Web app URL (ends with /exec)
+  const API_URL = "PASTE_YOUR_WEB_APP_URL_HERE";
+
+  const REGION_CODE = "04";          // first part of EA_ID (04-034-MM-BB-EEEEEE)
+  const REFRESH_SECONDS = 60;        // 0 turns auto-refresh off
+
+  const STATUS = {
+    Unassigned: { color: "#98a2ad" },
+    Assigned:   { color: "#1f6fd0" },
+    Ongoing:    { color: "#8e44ad" },
+    Halted:     { color: "#e4493f" },
+    Completed:  { color: "#2f9e4f" }
+  };
+  const STATUS_ORDER = ["Unassigned", "Assigned", "Ongoing", "Halted", "Completed"];
+  const NO_RECORD_COLOR = "#f08a00";
+
+  /* =========================================================
+   * HELPERS
+   * ========================================================= */
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = n => Number(n).toLocaleString("en-PH");
+
+  // geocode 03401010002000 -> 04-034-01-10-002000 (province 3, municipality 2, barangay 3 -> 2, EA 6)
+  function eaIdFromGeocode(g) {
+    return REGION_CODE + "-" + g.slice(0, 3) + "-" + g.slice(3, 5) + "-" +
+      String(parseInt(g.slice(5, 8), 10)).padStart(2, "0") + "-" + g.slice(8, 14);
+  }
+
+  function jsonp(url, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      const cb = "__cbms_" + Date.now().toString(36) + Math.floor(Math.random() * 1e6);
+      const s = document.createElement("script");
+      const timer = setTimeout(() => { cleanup(); reject(new Error("The data request timed out.")); }, timeoutMs || 30000);
+      function cleanup() { clearTimeout(timer); delete window[cb]; s.remove(); }
+      window[cb] = data => { cleanup(); resolve(data); };
+      s.onerror = () => {
+        cleanup();
+        reject(new Error("Could not reach the Apps Script web app. Check that it is deployed with access set to Anyone."));
+      };
+      s.src = url + (url.indexOf("?") === -1 ? "?" : "&") + "callback=" + cb + "&_=" + Date.now();
+      document.head.appendChild(s);
+    });
+  }
+
+  function showBanner(msg, withRetry) {
+    const b = $("banner");
+    b.innerHTML = esc(msg) + (withRetry ? ' <button class="link" id="retry">Retry</button>' : "");
+    b.style.display = "block";
+    if (withRetry) $("retry").onclick = () => loadData();
+  }
+  function hideBanner() { $("banner").style.display = "none"; }
+
+  /* =========================================================
+   * MAP + BASEMAPS
+   * ========================================================= */
+
+  const map = L.map("map", { preferCanvas: true, zoomSnap: 0.25, minZoom: 8, maxZoom: 19 })
+    .setView([14.2, 121.4], 10);
+
+  const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
+  });
+  const imagery = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 19, attribution: "Tiles &copy; Esri"
+  });
+  const plain = L.tileLayer("data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==", {
+    attribution: ""
+  });
+  osm.addTo(map);
+
+  map.createPane("bgyPane").style.zIndex = 450;
+  map.createPane("muniPane").style.zIndex = 460;
+  L.control.scale({ imperial: false, position: "bottomright" }).addTo(map);
+
+  /* =========================================================
+   * STATE
+   * ========================================================= */
+
+  const state = {
+    statuses: new Set(STATUS_ORDER),
+    mun: "",
+    records: {},          // eaId -> record from the sheet
+    counts: null,         // from the API (sheet based)
+    muniNames: {},        // "01" -> "Alaminos"
+    muniBounds: {}        // "01" -> L.LatLngBounds
+  };
+
+  const items = [];       // one per EA polygon
+  let eaGroup = null;
+  let sheetOnly = [];     // sheet rows that have no polygon
+  let timer = null;
+
+  /* =========================================================
+   * STYLING
+   * ========================================================= */
+
+  // an EA is "assigned" when both a supervisor and an enumerator are filled in the sheet
+  function isLocked(it) { return !!(it.rec && it.rec.supervisor && it.rec.enumerator); }
+  function shade(hex, f) {
+    const n = parseInt(hex.slice(1), 16), c = k => Math.round(((n >> k) & 255) * f);
+    return "rgb(" + c(16) + "," + c(8) + "," + c(0) + ")";
+  }
+
+  function styleFor(it) {
+    if (state.selected && state.selected.has(it.id)) {
+      const sc = STATUS[it.status] ? STATUS[it.status].color : NO_RECORD_COLOR;
+      return { color: "#000", weight: 3, opacity: 1, dashArray: null, fillColor: sc, fillOpacity: 0.85 };
+    }
+    if (it.status === "nodata") {
+      return { color: NO_RECORD_COLOR, weight: 1.5, dashArray: "4 3", fillColor: NO_RECORD_COLOR, fillOpacity: 0.25 };
+    }
+    const c = STATUS[it.status].color;
+    if (isLocked(it)) return { color: "#16202b", weight: 1, opacity: 1, fillColor: shade(c, 0.55), fillOpacity: 0.88 };
+    return { color: it.status === "Unassigned" ? "#6b7683" : c, weight: 0.7, opacity: 0.95, fillColor: c,
+             fillOpacity: it.status === "Unassigned" ? 0.45 : 0.72 };
+  }
+
+  function popupHtml(it) {
+    const r = it.rec;
+    const title = r && r.locationName ? r.locationName : it.barangay + " - EA " + it.eaCode;
+    const color = it.status === "nodata" ? NO_RECORD_COLOR : STATUS[it.status].color;
+    const label = it.status === "nodata" ? "No row in EA_MASTER" : it.status;
+    let rows =
+      "<dt>Municipality</dt><dd>" + esc(it.munName || "—") + "</dd>" +
+      "<dt>Barangay</dt><dd>" + esc(it.barangay || "—") + "</dd>" +
+      "<dt>EA code</dt><dd>" + esc(it.eaCode) + "</dd>" +
+      "<dt>EA ID</dt><dd>" + esc(it.id) + "</dd>";
+    if (r) {
+      rows +=
+        "<dt>Enumerator</dt><dd>" + esc(r.enumerator || "Not assigned") + "</dd>" +
+        "<dt>Supervisor</dt><dd>" + esc(r.supervisor || "Not assigned") + "</dd>";
+      if (r.dateAssigned) rows += "<dt>Assigned</dt><dd>" + esc(r.dateAssigned) + "</dd>";
+      if (r.dateCompleted) rows += "<dt>Completed</dt><dd>" + esc(r.dateCompleted) + "</dd>";
+      if (r.lastUpdated) rows += "<dt>Last updated</dt><dd>" + esc(r.lastUpdated) + "</dd>";
+      if (r.remarks) rows += '<dt class="rem">Remarks</dt><dd class="rem">' + esc(r.remarks) + "</dd>";
+    }
+    return '<div class="pop"><div class="pop-title">' + esc(title) + "</div>" +
+      '<span class="badge" style="background:' + color + '">' + esc(label) + "</span><dl>" + rows + "</dl></div>";
+  }
+
+  /* =========================================================
+   * LOAD GEOMETRY
+   * ========================================================= */
+
+  async function getJson(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Could not load " + url + " (" + res.status + ")");
+    return res.json();
+  }
+
+  async function loadGeometry() {
+    const [eaFc, bgyFc, muniFc] = await Promise.all([
+      getJson("ea.geojson"), getJson("bgy.geojson"), getJson("muni.geojson")
+    ]);
+
+    // municipality outlines + names + labels
+    const muniRenderer = L.canvas({ pane: "muniPane" });
+    const muniLayer = L.geoJSON(muniFc, {
+      pane: "muniPane", renderer: muniRenderer, interactive: false,
+      style: { color: "#0f2a4a", weight: 2, fill: false, opacity: 0.9 }
+    });
+    const labelLayer = L.layerGroup();
+    muniLayer.eachLayer(l => {
+      const p = l.feature.properties;
+      state.muniNames[p.c] = p.n;
+      state.muniBounds[p.c] = l.getBounds();
+      L.marker(l.getBounds().getCenter(), {
+        interactive: false, keyboard: false,
+        icon: L.divIcon({ className: "muni-label", html: '<span class="ml">' + esc(p.n.replace(/^City of /, "")) + "</span>", iconSize: [0, 0] })
+      }).addTo(labelLayer);
+    });
+
+    // barangay outlines (names for the popups)
+    const bgyName = {};
+    const bgyLayer = L.geoJSON(bgyFc, {
+      pane: "bgyPane", renderer: L.canvas({ pane: "bgyPane" }), interactive: false,
+      style: { color: "#2b3a4a", weight: 1, fill: false, dashArray: "3 3", opacity: 0.8 }
+    });
+    bgyFc.features.forEach(f => { bgyName[f.properties.g.slice(0, 8)] = f.properties.n; });
+
+    // EA polygons
+    eaGroup = L.geoJSON(eaFc, {
+      style: () => ({ weight: 0.7, color: "#6b7683", fillColor: STATUS.Unassigned.color, fillOpacity: 0.45 }),
+      onEachFeature: (feature, layer) => {
+        const g = feature.properties.g;
+        const it = {
+          layer: layer, g: g, id: eaIdFromGeocode(g),
+          munCode: g.slice(3, 5), eaCode: g.slice(8, 14),
+          munName: state.muniNames[g.slice(3, 5)] || "",
+          barangay: bgyName[g.slice(0, 8)] || "",
+          status: "Unassigned", rec: null, shown: true
+        };
+        it.mun = it.munCode;
+        layer.on({
+          mouseover: () => { layer.setStyle({ weight: 2.5, color: "#101820" }); layer.bringToFront(); },
+          mouseout: () => layer.setStyle(styleFor(it))
+        });
+        layer.bindTooltip(() => esc(label(it)), { sticky: true, direction: "top", opacity: 0.95 });
+        it.bindPop = () => layer.bindPopup(() => popupHtml(it), { maxWidth: 320 });
+        it.bindPop();
+        layer.on("click", () => { if (state.assign) toggleSelect(it); });
+        (byId[it.id] = byId[it.id] || []).push(it);
+        items.push(it);
+      }
+    }).addTo(map);
+
+    L.control.layers(
+      { "Street map": osm, "Satellite": imagery, "No basemap": plain },
+      { "Municipality boundaries": muniLayer, "Municipality names": labelLayer, "Barangay boundaries": bgyLayer },
+      { collapsed: true, position: "topright" }
+    ).addTo(map);
+    muniLayer.addTo(map);
+    labelLayer.addTo(map);
+
+    // municipality picker
+    const sel = $("muni");
+    Object.keys(state.muniNames).sort((a, b) => state.muniNames[a].localeCompare(state.muniNames[b])).forEach(code => {
+      const o = document.createElement("option");
+      o.value = code; o.textContent = state.muniNames[code];
+      sel.appendChild(o);
+    });
+
+    map.fitBounds(eaGroup.getBounds(), { paddingTopLeft: [window.innerWidth > 700 ? 290 : 0, 10], paddingBottomRight: [10, 10] });
+  }
+
+  function label(it) {
+    const r = it.rec;
+    const name = r && r.locationName ? r.locationName : (it.barangay + " - EA " + it.eaCode);
+    const who = r && (r.supervisor || r.enumerator)
+      ? "  ·  Sup: " + (r.supervisor || "–") + "  ·  Enum: " + (r.enumerator || "–") : "";
+    return name + "  ·  " + (it.status === "nodata" ? "No row in EA_MASTER" : it.status) + who;
+  }
+
+  /* =========================================================
+   * APPLY SHEET DATA
+   * ========================================================= */
+
+  function applyData(data) {
+    state.records = {};
+    data.records.forEach(r => { state.records[r.eaId] = r; });
+    state.counts = data.counts;
+
+    const polygonIds = new Set();
+    items.forEach(it => {
+      polygonIds.add(it.id);
+      const rec = state.records[it.id];
+      it.rec = rec || null;
+      it.status = rec ? (STATUS[rec.status] ? rec.status : "Unassigned") : "nodata";
+      it.layer.setStyle(styleFor(it));
+    });
+
+    sheetOnly = data.records.filter(r => !polygonIds.has(r.eaId));
+
+    updateVisibility();
+    renderChips();
+    renderSummary();
+    renderCoverage(data);
+    fillPeople(data.personnel);
+    refreshAssignUi();
+    $("updated").textContent = "Updated " + new Date(data.updatedAt)
+      .toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" });
+  }
+
+  function updateVisibility() {
+    if (!eaGroup) return;
+    items.forEach(it => {
+      const show = (it.status === "nodata" || state.statuses.has(it.status)) &&
+                   (!state.mun || it.mun === state.mun);
+      if (show && !it.shown) { eaGroup.addLayer(it.layer); it.shown = true; }
+      else if (!show && it.shown) { eaGroup.removeLayer(it.layer); it.shown = false; }
+    });
+  }
+
+  /* =========================================================
+   * PANEL
+   * ========================================================= */
+
+  function renderChips() {
+    const box = $("chips");
+    box.innerHTML = "";
+    STATUS_ORDER.forEach(s => {
+      const b = document.createElement("button");
+      b.className = "chip";
+      b.style.setProperty("--c", STATUS[s].color);
+      b.setAttribute("aria-pressed", state.statuses.has(s) ? "true" : "false");
+      const n = state.counts ? fmt(state.counts[s] || 0) : "–";
+      b.innerHTML = '<span class="sw" style="background:' + STATUS[s].color + '"></span>' +
+        '<span class="name">' + s + '</span><span class="n">' + n + "</span>";
+      b.onclick = () => {
+        if (state.statuses.has(s)) state.statuses.delete(s); else state.statuses.add(s);
+        updateVisibility(); renderChips();
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function renderSummary() {
+    const el = $("muniSummary");
+    if (!state.mun) { el.textContent = ""; return; }
+    const mine = items.filter(it => it.mun === state.mun);
+    const ids = new Set(mine.map(it => it.id));
+    const recs = Object.keys(state.records).filter(id => id.split("-")[2] === state.mun);
+    const total = Math.max(recs.length, ids.size);
+    const done = recs.filter(id => state.records[id].status === "Completed").length;
+    el.textContent = fmt(total) + " EAs · " + fmt(done) + " completed" +
+      (total ? " (" + Math.round(done / total * 100) + "%)" : "");
+  }
+
+  function renderCoverage(data) {
+    const box = $("coverage");
+    const onMap = data.totalRecords - sheetOnly.length;
+    if (!sheetOnly.length) { box.hidden = true; return; }
+    box.hidden = false;
+    $("coverageSummary").textContent = fmt(onMap) + " of " + fmt(data.totalRecords) + " EAs are on the map";
+    const ul = $("coverageList");
+    ul.innerHTML = "";
+    sheetOnly.forEach(r => {
+      const li = document.createElement("li");
+      li.textContent = (r.locationName || r.eaId) + " (" + r.eaId + ") — " + r.status;
+      ul.appendChild(li);
+    });
+  }
+
+  $("muni").onchange = e => {
+    state.mun = e.target.value;
+    updateVisibility(); renderSummary(); fillBarangays();
+    const b = state.mun ? state.muniBounds[state.mun] : (eaGroup && eaGroup.getBounds());
+    if (b) map.fitBounds(b, { paddingTopLeft: [window.innerWidth > 700 ? 290 : 0, 10], paddingBottomRight: [10, 10] });
+  };
+
+  $("collapse").onclick = () => {
+    const p = $("panel");
+    p.classList.toggle("collapsed");
+    $("collapse").setAttribute("aria-expanded", p.classList.contains("collapsed") ? "false" : "true");
+  };
+  $("refresh").onclick = () => loadData();
+
+  /* search */
+  let searchTimer = null;
+  $("search").addEventListener("input", e => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => runSearch(e.target.value), 150);
+  });
+  $("search").addEventListener("keydown", e => {
+    if (e.key === "Enter") { const first = document.querySelector("#results button"); if (first) first.click(); }
+  });
+
+  function runSearch(q) {
+    const box = $("results");
+    box.innerHTML = "";
+    q = q.trim().toLowerCase();
+    if (q.length < 2) return;
+    const seen = new Set();
+    const hits = [];
+    for (const it of items) {
+      if (seen.has(it.id)) continue;
+      const text = (it.id + " " + it.eaCode + " " + (it.rec ? it.rec.locationName : "") + " " + it.barangay + " " + it.munName).toLowerCase();
+      if (text.indexOf(q) !== -1) { seen.add(it.id); hits.push(it); if (hits.length >= 8) break; }
+    }
+    if (!hits.length) { box.innerHTML = '<div class="none">No matching EA on the map.</div>'; return; }
+    hits.forEach(it => {
+      const b = document.createElement("button");
+      b.textContent = label(it);
+      b.onclick = () => goTo(it);
+      box.appendChild(b);
+    });
+  }
+
+  function goTo(it) {
+    // make sure the polygon is not hidden by a filter
+    if (it.status !== "nodata") state.statuses.add(it.status);
+    if (state.mun && state.mun !== it.mun) { state.mun = ""; $("muni").value = ""; renderSummary(); fillBarangays(); }
+    updateVisibility(); renderChips();
+    const b = it.layer.getBounds();
+    map.fitBounds(b, { maxZoom: 16, paddingTopLeft: [window.innerWidth > 700 ? 290 : 0, 10] });
+    it.layer.openPopup(b.getCenter());
+  }
+
+  /* =========================================================
+   * ASSIGN WORKLOAD (shown only on localhost / Live Server)
+   * Writes Supervisor_Name and Enumerator_Name only.
+   * ========================================================= */
+
+  const ASSIGN_ENABLED = ["localhost", "127.0.0.1", "[::1]"].indexOf(location.hostname) !== -1;
+  const KEEP = "__keep__", CLEAR = "__clear__", NEW_NAME = "__new__";
+  const byId = {};                 // eaId -> polygons (a few EAs have several)
+  state.selected = new Set();
+  state.assign = false;
+  state.allowReassign = false;
+  $("reassign").onchange = e => {
+    state.allowReassign = e.target.checked;
+    if (!state.allowReassign) {
+      Array.from(state.selected).forEach(id => { if (isLocked((byId[id] || [])[0] || {})) setSelected(id, false); });
+      refreshAssignUi();
+    }
+  };
+  $("assignBox").hidden = !ASSIGN_ENABLED;
+
+  function saved(key, session) { try { return (session ? sessionStorage : localStorage).getItem(key) || ""; } catch (e) { return ""; } }
+  function save(key, val, session) { try { (session ? sessionStorage : localStorage).setItem(key, val); } catch (e) {} }
+  function setAssignMsg(t, bad) { const m = $("assignMsg"); m.textContent = t; m.style.color = bad ? "#b3261e" : "#1b6e3a"; }
+
+  function setSelected(id, on) {
+    if (on) state.selected.add(id); else state.selected.delete(id);
+    (byId[id] || []).forEach(x => x.layer.setStyle(styleFor(x)));
+  }
+  function toggleSelect(it) {
+    if (it.status === "nodata") { setAssignMsg("That EA has no row in EA_MASTER, so it cannot be assigned.", true); return; }
+    if (isLocked(it) && !state.allowReassign && !state.selected.has(it.id)) {
+      setAssignMsg("This EA already has a supervisor and enumerator. Tick “Allow reassigning” to change it.", true); return;
+    }
+    setAssignMsg("", false);
+    setSelected(it.id, !state.selected.has(it.id));
+    refreshAssignUi();
+  }
+  function clearSelection() { Array.from(state.selected).forEach(id => setSelected(id, false)); refreshAssignUi(); }
+  function refreshAssignUi() {
+    const n = state.selected.size;
+    $("selCount").textContent = n ? fmt(n) + " EA" + (n === 1 ? "" : "s") + " selected" : "No EAs selected. Click EAs on the map.";
+    $("assignGo").disabled = !n;
+  }
+
+  function setAssignMode(on) {
+    state.assign = on;
+    $("assignBody").hidden = !on;
+    $("assignToggle").setAttribute("aria-pressed", on ? "true" : "false");
+    $("assignToggle").textContent = on ? "Assign mode ON (click EAs to select)" : "Start assigning workload";
+    map.closePopup();
+    items.forEach(it => { if (on) it.layer.unbindPopup(); else it.bindPop(); });
+    if (!on) clearSelection();
+  }
+  $("assignToggle").onclick = () => setAssignMode(!state.assign);
+  $("selClear").onclick = clearSelection;
+
+  function fillBarangays() {
+    const sel = $("bgy");
+    sel.innerHTML = "";
+    const first = document.createElement("option");
+    first.value = ""; first.textContent = state.mun ? "Choose a barangay" : "Choose a municipality first";
+    sel.appendChild(first);
+    const seen = {};
+    if (state.mun) items.forEach(it => { if (it.mun === state.mun) seen[it.g.slice(0, 8)] = it.barangay || it.g.slice(0, 8); });
+    Object.keys(seen).sort((a, b) => seen[a].localeCompare(seen[b])).forEach(k => {
+      const o = document.createElement("option"); o.value = k; o.textContent = seen[k]; sel.appendChild(o);
+    });
+    $("bgyAdd").disabled = !state.mun;
+  }
+
+  $("bgyAdd").onclick = () => {
+    const k = $("bgy").value;
+    if (!k) { setAssignMsg("Choose a barangay first.", true); return; }
+    let bounds = null;
+    items.forEach(it => {
+      if (it.g.slice(0, 8) !== k) return;
+      const b = it.layer.getBounds();
+      bounds = bounds ? bounds.extend(b) : L.latLngBounds(b.getSouthWest(), b.getNorthEast());
+      if (it.shown && it.status !== "nodata" && (state.allowReassign || !isLocked(it))) setSelected(it.id, true);   // only EAs visible under the current filters
+    });
+    setAssignMsg("", false);
+    refreshAssignUi();
+    if (bounds) map.fitBounds(bounds, { maxZoom: 16, paddingTopLeft: [window.innerWidth > 700 ? 290 : 0, 10] });
+  };
+
+  function syncNewInputs() {
+    ["sup", "enu"].forEach(p => { $(p + "New").hidden = $(p).value !== NEW_NAME; });
+  }
+  ["sup", "enu"].forEach(p => { $(p).onchange = syncNewInputs; });
+
+  function fillPerson(selId, names) {
+    const sel = $(selId), keep = sel.value;
+    sel.innerHTML = "";
+    const add = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); };
+    add(KEEP, "(no change)");
+    add(CLEAR, "(clear the name)");
+    names.forEach(n => add("n:" + n, n));
+    add(NEW_NAME, "+ Add a new name…");
+    sel.value = Array.from(sel.options).some(o => o.value === keep) ? keep : KEEP;
+  }
+  function fillPeople(p) {
+    p = p || {};
+    fillPerson("sup", p.supervisors || []);
+    fillPerson("enu", p.enumerators || []);
+    syncNewInputs();
+  }
+  fillPeople(null);
+  $("by").value = saved("cbms_by", false);
+  $("pass").value = saved("cbms_pass", true);
+
+  // null = leave as is, "" = clear, text = set
+  function pick(p) {
+    const v = $(p).value;
+    if (v === KEEP) return { v: null };
+    if (v === CLEAR) return { v: "" };
+    if (v === NEW_NAME) { const t = $(p + "New").value.trim(); return t ? { v: t } : { err: "Type the new name." }; }
+    return { v: v.slice(2) };
+  }
+
+  $("assignGo").onclick = async () => {
+    const ids = Array.from(state.selected);
+    const s = pick("sup"), e = pick("enu");
+    const by = $("by").value.trim(), pass = $("pass").value;
+    if (!ids.length) return setAssignMsg("Select at least one EA.", true);
+    if (s.err || e.err) return setAssignMsg(s.err || e.err, true);
+    if (s.v === null && e.v === null) return setAssignMsg("Choose a supervisor, an enumerator, or both.", true);
+    if (!by || !pass) return setAssignMsg("Enter your name and the passcode.", true);
+    if (!/^https:\/\/script\.google\.com\//.test(API_URL)) return setAssignMsg("Set API_URL first.", true);
+
+    let over = 0;
+    ids.forEach(id => {
+      const r = state.records[id];
+      if (r && ((s.v !== null && r.supervisor && r.supervisor !== s.v) || (e.v !== null && r.enumerator && r.enumerator !== e.v))) over++;
+    });
+    const what = [s.v !== null ? "Supervisor: " + (s.v || "(clear)") : "", e.v !== null ? "Enumerator: " + (e.v || "(clear)") : ""]
+      .filter(Boolean).join("\n");
+    if (!confirm("Update " + ids.length + " EA(s)?\n\n" + what + (over ? "\n\n" + over + " of them already have a different name, which will be replaced." : ""))) return;
+
+    save("cbms_by", by, false); save("cbms_pass", pass, true);
+    $("assignGo").disabled = true;
+    setAssignMsg("Saving…", false);
+    try {
+      const res = await fetch(API_URL, { method: "POST", body: JSON.stringify({
+        action: "assign", passcode: pass, updatedBy: by, eaIds: ids, supervisor: s.v, enumerator: e.v, allowReassign: state.allowReassign }) });
+      const out = await res.json();
+      if (!out.success) throw new Error(out.error || "The save failed.");
+      (out.changed || []).forEach(id => {
+        const r = state.records[id];
+        if (r) { if (s.v !== null) r.supervisor = s.v; if (e.v !== null) r.enumerator = e.v; }
+      });
+      setAssignMsg(fmt((out.changed || []).length) + " updated, " + fmt((out.unchanged || []).length) + " already the same" +
+        ((out.notFound || []).length ? ", " + out.notFound.length + " not found in EA_MASTER" : "") +
+        ((out.locked || []).length ? ", " + out.locked.length + " skipped (already assigned)" : "") + ".", false);
+      clearSelection();
+      $("supNew").value = ""; $("enuNew").value = "";
+      loadData();
+    } catch (err) {
+      setAssignMsg(err instanceof TypeError
+        ? "Could not confirm the save. Press refresh and check EA_MASTER before trying again."
+        : err.message, true);
+    } finally {
+      refreshAssignUi();
+    }
+  };
+
+  /* =========================================================
+   * DATA LOADING + AUTO REFRESH
+   * ========================================================= */
+
+  let loading = false;
+  async function loadData() {
+    if (loading) return;
+    if (!/^https:\/\/script\.google\.com\//.test(API_URL)) {
+      showBanner("Set API_URL in index.html to your Apps Script web app URL. Showing outlines only.", false);
+      return;
+    }
+    loading = true;
+    $("refresh").disabled = true;
+    try {
+      const data = await jsonp(API_URL, 40000);
+      if (!data || !data.success) throw new Error((data && data.error) || "The web app returned no data.");
+      applyData(data);
+      hideBanner();
+    } catch (err) {
+      showBanner(err.message, true);
+    } finally {
+      loading = false;
+      $("refresh").disabled = false;
+    }
+  }
+
+  function startAutoRefresh() {
+    if (!REFRESH_SECONDS) return;
+    clearInterval(timer);
+    timer = setInterval(() => { if (!document.hidden) loadData(); }, REFRESH_SECONDS * 1000);
+  }
+
+  /* =========================================================
+   * START
+   * ========================================================= */
+
+  renderChips();
+  loadGeometry()
+    .then(() => { $("loading").remove(); return loadData(); })
+    .then(startAutoRefresh)
+    .catch(err => {
+      const l = $("loading"); if (l) l.remove();
+      showBanner(err.message + " Open this page from a web server, not as a local file.", false);
+    });
+})();
+</script>
+</body>
+</html>
