@@ -101,6 +101,13 @@
   .muni-label::before { display: none; }
   .muni-label .ml { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; }
   .leaflet-bgy-pane canvas, .leaflet-muni-pane canvas { pointer-events: none; }
+  .ea-hover-label {
+    background: rgba(255, 255, 255, .96); border: 1px solid #202020;
+    border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
+    color: #111; font: 700 11px/1.2 var(--heading); padding: 3px 6px;
+    white-space: nowrap; pointer-events: none;
+  }
+  .ea-hover-label::before { display: none; }
   .leaflet-popup-content { margin: 12px 14px; min-width: 230px; }
   .pop-title { font: 700 14px/1.25 var(--heading); margin: 0 18px 6px 0; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; color: #fff; font-weight: 600; font-size: 12px; }
@@ -440,6 +447,12 @@
           status: "Unassigned", rec: null, shown: true
         };
         it.mun = it.munCode;
+        // Show the EA code only while the pointer is over a polygon.
+        // This avoids rendering thousands of permanent labels at once.
+        layer.bindTooltip("EA " + String(it.eaCode).padStart(6, "0"), {
+          permanent: false, sticky: true, direction: "top", opacity: 1,
+          className: "ea-hover-label"
+        });
         layer.on({
           mouseover: () => { layer.setStyle({ weight: 2.5, color: "#101820" }); layer.bringToFront(); },
           mouseout: () => layer.setStyle(styleFor(it))
