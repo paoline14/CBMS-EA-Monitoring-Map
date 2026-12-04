@@ -110,13 +110,7 @@
   .pop .rem { grid-column: 1 / -1; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
 
 
-  /* ---------- EA labels and workload monitor ---------- */
-  .ea-label {
-    background: rgba(255,255,255,.88); border: 1px solid #202020; border-radius: 3px;
-    box-shadow: 0 1px 2px rgba(0,0,0,.35); color: #111;
-    font: 700 10px/1.15 system-ui, sans-serif; padding: 2px 4px; white-space: nowrap;
-  }
-  .ea-label::before { display: none; }
+  /* ---------- Workload monitor ---------- */
   #workloadBox { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 7px; }
   #workloadBox h2 { margin: 0; font: 700 13px/1.2 var(--heading); }
   #workloadTableWrap { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
@@ -450,11 +444,6 @@
           mouseover: () => { layer.setStyle({ weight: 2.5, color: "#101820" }); layer.bringToFront(); },
           mouseout: () => layer.setStyle(styleFor(it))
         });
-        layer.bindTooltip("EA " + it.eaCode, {
-          permanent: true, direction: "center", className: "ea-label", opacity: 1
-        });
-        // Keep EA labels readable: only show them at close zoom levels.
-        if (map.getZoom() < 14) layer.closeTooltip();
         it.bindPop = () => layer.bindPopup(() => popupHtml(it), { maxWidth: 320 });
         it.bindPop();
         layer.on("click", () => { if (state.assign) toggleSelect(it); });
@@ -463,13 +452,6 @@
       }
     }).addTo(map);
 
-    map.on("zoomend", () => {
-      const showLabels = map.getZoom() >= 14;
-      items.forEach(it => {
-        if (!it.shown) return;
-        if (showLabels) it.layer.openTooltip(); else it.layer.closeTooltip();
-      });
-    });
 
     L.control.layers(
       { "Street map": osm, "Satellite": imagery, "No basemap": plain },
