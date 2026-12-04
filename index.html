@@ -100,14 +100,14 @@
   }
   .muni-label::before { display: none; }
   .muni-label .ml { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; }
-  .leaflet-bgy-pane canvas, .leaflet-muni-pane canvas { pointer-events: none; }
-  .ea-hover-label {
+  .leaflet-muni-pane canvas { pointer-events: none; }
+  .ea-hover-label, .bgy-hover-label {
     background: rgba(255, 255, 255, .96); border: 1px solid #202020;
     border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
     color: #111; font: 700 11px/1.2 var(--heading); padding: 3px 6px;
     white-space: nowrap; pointer-events: none;
   }
-  .ea-hover-label::before { display: none; }
+  .ea-hover-label::before, .bgy-hover-label::before { display: none; }
   .leaflet-popup-content { margin: 12px 14px; min-width: 230px; }
   .pop-title { font: 700 14px/1.25 var(--heading); margin: 0 18px 6px 0; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; color: #fff; font-weight: 600; font-size: 12px; }
@@ -429,8 +429,18 @@
     // barangay outlines (names for the popups)
     const bgyName = {};
     const bgyLayer = L.geoJSON(bgyFc, {
-      pane: "bgyPane", renderer: L.canvas({ pane: "bgyPane" }), interactive: false,
-      style: { color: "#2b3a4a", weight: 1, fill: false, dashArray: "3 3", opacity: 0.8 }
+      pane: "bgyPane", renderer: L.canvas({ pane: "bgyPane" }), interactive: true,
+      // Transparent fill keeps the barangay polygons hoverable across their area.
+      style: { color: "#2b3a4a", weight: 1, fill: true, fillColor: "#ffffff", fillOpacity: 0, dashArray: "3 3", opacity: 0.8 },
+      onEachFeature: (feature, layer) => {
+        const name = feature.properties && feature.properties.n;
+        if (name) {
+          layer.bindTooltip(name, {
+            permanent: false, sticky: true, direction: "top", opacity: 1,
+            className: "bgy-hover-label"
+          });
+        }
+      }
     });
     bgyFc.features.forEach(f => { bgyName[f.properties.g.slice(0, 8)] = f.properties.n; });
 
