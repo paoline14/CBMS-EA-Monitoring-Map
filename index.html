@@ -432,15 +432,7 @@
       pane: "bgyPane", renderer: L.canvas({ pane: "bgyPane" }), interactive: true,
       // Transparent fill keeps the barangay polygons hoverable across their area.
       style: { color: "#2b3a4a", weight: 1, fill: true, fillColor: "#ffffff", fillOpacity: 0, dashArray: "3 3", opacity: 0.8 },
-      onEachFeature: (feature, layer) => {
-        const name = feature.properties && feature.properties.n;
-        if (name) {
-          layer.bindTooltip(name, {
-            permanent: false, sticky: true, direction: "top", opacity: 1,
-            className: "bgy-hover-label"
-          });
-        }
-      }
+      onEachFeature: () => {}
     });
     bgyFc.features.forEach(f => { bgyName[f.properties.g.slice(0, 8)] = f.properties.n; });
 
@@ -457,9 +449,11 @@
           status: "Unassigned", rec: null, shown: true
         };
         it.mun = it.munCode;
-        // Show the EA code only while the pointer is over a polygon.
-        // This avoids rendering thousands of permanent labels at once.
-        layer.bindTooltip("EA " + String(it.eaCode).padStart(6, "0"), {
+        // Show both EA code and barangay name together when hovering an EA.
+        // The barangay name is matched from the barangay GeoJSON above.
+        const eaHoverHtml = '<div><strong>EA ' + esc(String(it.eaCode).padStart(6, "0")) +
+          '</strong></div>' + (it.barangay ? '<div>' + esc(it.barangay) + '</div>' : '');
+        layer.bindTooltip(eaHoverHtml, {
           permanent: false, sticky: true, direction: "top", opacity: 1,
           className: "ea-hover-label"
         });
